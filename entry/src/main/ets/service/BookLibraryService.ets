@@ -161,10 +161,10 @@ export class BookLibraryService {
    * 解析书本章节列表
    * 注意：每次调用都会重新解析，建议 UI 缓存
    */
-  static parseChapters(ctx: common.UIAbilityContext, book: BookInfo): ChapterInfo[] {
+  static async parseChapters(ctx: common.UIAbilityContext, book: BookInfo): Promise<ChapterInfo[]> {
     try {
       const absPath = `${ctx.filesDir}/${book.filePath}`;
-      const content = FileUtils.readText(absPath, book.encoding);
+      const content: string = await FileUtils.readText(absPath, book.encoding);
       return ChapterParserService.parse(content);
     } catch (e) {
       Logger.error(BookLibraryService.TAG, 'parseChapters failed: %{public}s', JSON.stringify(e));

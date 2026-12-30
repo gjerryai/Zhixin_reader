@@ -93,7 +93,7 @@ export class KnockShareService {
 
       // 读取整本小说文本
       const absPath = `${ctx.filesDir}/${book.filePath}`;
-      const content = FileUtils.readText(absPath, book.encoding);
+      const content: string = await FileUtils.readText(absPath, book.encoding);
 
       // 构建 JSON 内容（含书名、作者、正文）
       const payload: Record<string, string> = {

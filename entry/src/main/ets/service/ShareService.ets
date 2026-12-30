@@ -22,6 +22,7 @@ import { Logger } from '../utils/Logger';
  */
 export class ShareService {
   private static TAG = 'ShareService';
+  private static sharing: boolean = false;
 
   /**
    * 分享单本书
@@ -30,11 +31,11 @@ export class ShareService {
   static async shareBook(ctx: common.UIAbilityContext, book: BookInfo): Promise<boolean> {
     try {
       const srcPath = `${ctx.filesDir}/${book.filePath}`;
-      if (!fs.accessSync(srcPath)) {
+      if (!(await fs.access(srcPath))) {
         Logger.error(ShareService.TAG, 'source file not found: %{public}s', srcPath);
         return false;
       }
-      const fileUriStr = ShareService.copyToCacheAndGetUri(ctx, book.title, srcPath);
+      const fileUriStr: string = await ShareService.copyToCacheAndGetUri(ctx, book.title, srcPath);
       if (!fileUriStr) {
         return false;
       }
@@ -59,7 +60,17 @@ export class ShareService {
    * 构造函数放第一本书的文件 URI，其他书用 addRecord 追加
    */
   static async shareBooks(ctx: common.UIAbilityContext, books: BookInfo[]): Promise<void> {
-    if (!books || books.length === 0) return;
+    // 异步准备期间避免重复点击同时写入同名缓存文件。
+    if (!books || books.length === 0 || ShareService.sharing) return;
+    ShareService.sharing = true;
+    try {
+      await ShareService.shareSelectedBooks(ctx, books);
+    } finally {
+      ShareService.sharing = false;
+    }
+  }
+
+  private static async shareSelectedBooks(ctx: common.UIAbilityContext, books: BookInfo[]): Promise<void> {
     if (books.length === 1) {
       await ShareService.shareBook(ctx, books[0]);
       return;
@@ -71,11 +82,11 @@ export class ShareService {
     for (const book of books) {
       try {
         const srcPath = `${ctx.filesDir}/${book.filePath}`;
-        if (!fs.accessSync(srcPath)) {
+        if (!(await fs.access(srcPath))) {
           Logger.warn(ShareService.TAG, 'skip (file not found): %{public}s', book.title);
           continue;
         }
-        const fileUriStr = ShareService.copyToCacheAndGetUri(ctx, book.title, srcPath);
+        const fileUriStr: string = await ShareService.copyToCacheAndGetUri(ctx, book.title, srcPath);
         if (!fileUriStr) continue;
         fileUris.push(fileUriStr);
         titles.push(book.title);
@@ -155,19 +166,19 @@ export class ShareService {
    *
    * @returns file:// URI 字符串，失败返回空字符串
    */
-  private static copyToCacheAndGetUri(ctx: common.UIAbilityContext,
-    title: string, srcPath: string): string {
+  private static async copyToCacheAndGetUri(ctx: common.UIAbilityContext,
+    title: string, srcPath: string): Promise<string> {
     try {
       const safeTitle = ShareService.sanitizeFileName(title);
       const tempName = `${safeTitle}.txt`;
       const tempPath = `${ctx.cacheDir}/${tempName}`;
       // 同名文件先删除（重复分享场景）
       try {
-        if (fs.accessSync(tempPath)) {
-          fs.unlinkSync(tempPath);
+        if (await fs.access(tempPath)) {
+          await fs.unlink(tempPath);
         }
       } catch (e) { /* 忽略 */ }
-      fs.copyFileSync(srcPath, tempPath);
+      await fs.copyFile(srcPath, tempPath);
       // 用 @ohos.file.fileuri 模块转换，得到跨应用可访问的 file:// URI
       return fileUri.getUriFromPath(tempPath);
     } catch (e) {

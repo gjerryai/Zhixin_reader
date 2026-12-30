@@ -19,6 +19,26 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { isChapterTitle, extractChapterTitle } from '../utils/ChapterRegex';
 import { SimPageView, SimPage, SimPageItem } from '../components/SimPageView';
 
+// 每次打开书籍时一次性确定章节列表，阅读期间无需发送数据变更通知。
+class ChapterDataSource implements IDataSource {
+  private chapters: ChapterInfo[];
+
+  constructor(chapters: ChapterInfo[]) {
+    this.chapters = chapters;
+  }
+
+  totalCount(): number {
+    return this.chapters.length;
+  }
+
+  getData(index: number): ChapterInfo {
+    return this.chapters[index];
+  }
+
+  registerDataChangeListener(_listener: DataChangeListener): void {}
+  unregisterDataChangeListener(_listener: DataChangeListener): void {}
+}
+
 /**
  * 仿真翻页单页数据结构（从 SimPageView 导入，便于 ReaderPage 直接使用）
  * - chapterIndex: 所属章节
@@ -63,6 +83,8 @@ struct ReaderPage {
   @State filteredChapters: ChapterInfo[] = [];
 
   private ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+  private chapterSource: ChapterDataSource = new ChapterDataSource([]);
+  private disposed: boolean = false;
   private listScroller: ListScroller = new ListScroller();
   private swiperController: SwiperController = new SwiperController();
   private timerId: number = -1;
@@ -131,6 +153,7 @@ struct ReaderPage {
   @State customColorB: number = 184;
 
   async aboutToAppear() {
+    this.disposed = false;
     // 阅读器有自己的夜间模式开关，强制使用浅色模式渲染
     // 避免系统深色模式影响阅读器配色（dark/color.json 里的 reader_bg_* 不会生效）
     try {
@@ -264,7 +287,12 @@ struct ReaderPage {
       // 一次性读取全文并缓存
       try {
         const absPath = `${this.ctx.filesDir}/${this.book.filePath}`;
-        this.fullContent = FileUtils.readText(absPath, this.book.encoding);
+        const content: string = await FileUtils.readText(absPath, this.book.encoding);
+        if (this.disposed || !this.isLoading) {
+          clearTimeout(timeoutId);
+          return;
+        }
+        this.fullContent = content;
       } catch (e) {
         this.loadError = '读取文件失败';
         this.isLoading = false;
@@ -274,6 +302,10 @@ struct ReaderPage {
 
       // 优先读章节缓存（跳过全量扫描），读不到才解析并保存缓存
       const cachedChapters = await BookLibraryService.getCachedChapters(this.ctx, this.book);
+      if (this.disposed || !this.isLoading) {
+        clearTimeout(timeoutId);
+        return;
+      }
       if (cachedChapters && cachedChapters.length > 0) {
         this.chapters = cachedChapters;
       } else {
@@ -282,6 +314,7 @@ struct ReaderPage {
           BookLibraryService.saveCachedChapters(this.ctx, this.book, this.chapters);
         }
       }
+      this.chapterSource = new ChapterDataSource(this.chapters);
       this.filteredChapters = this.chapters;
       if (this.chapters.length === 0) {
         this.loadError = '无章节内容';
@@ -340,6 +373,7 @@ struct ReaderPage {
   }
 
   aboutToDisappear() {
+    this.disposed = true;
     this.saveProgress();
     if (this.readingStartTs > 0) {
       const minutes = Math.floor((Date.now() - this.readingStartTs) / 60000);
@@ -910,7 +944,7 @@ struct ReaderPage {
   @Builder
   waterfallView() {
     List({ scroller: this.listScroller, initialIndex: this.currentChapterIndex }) {
-      ForEach(this.chapters, (chapter: ChapterInfo, index: number) => {
+      LazyForEach(this.chapterSource, (chapter: ChapterInfo, index: number) => {
         ListItem() {
           Column() {
             // 章节标题（紧凑）

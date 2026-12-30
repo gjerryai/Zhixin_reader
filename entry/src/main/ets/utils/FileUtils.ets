@@ -42,15 +42,15 @@ export class FileUtils {
   /**
    * 通过文件路径读取全部字节
    */
-  static readBytesFromPath(filePath: string): Uint8Array {
-    const file = fs.openSync(filePath, fs.OpenMode.READ_ONLY);
+  static async readBytesFromPath(filePath: string): Promise<Uint8Array> {
+    const file: fs.File = await fs.open(filePath, fs.OpenMode.READ_ONLY);
     try {
-      const stat = fs.statSync(file.fd);
-      const buf = new ArrayBuffer(stat.size);
-      fs.readSync(file.fd, buf);
+      const stat: fs.Stat = await fs.stat(file.fd);
+      const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+      await fs.read(file.fd, buf);
       return new Uint8Array(buf);
     } finally {
-      fs.closeSync(file);
+      await fs.close(file);
     }
   }
 
@@ -69,8 +69,8 @@ export class FileUtils {
   /**
    * 读取文件全部文本（按指定编码解码）
    */
-  static readText(filePath: string, encoding: string): string {
-    const bytes = FileUtils.readBytesFromPath(filePath);
+  static async readText(filePath: string, encoding: string): Promise<string> {
+    const bytes: Uint8Array = await FileUtils.readBytesFromPath(filePath);
     return EncodingDetector.decode(bytes, encoding);
   }
 

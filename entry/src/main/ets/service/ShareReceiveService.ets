@@ -3,6 +3,7 @@ import { systemShare } from '@kit.ShareKit';
 import util from '@ohos.util';
 import { promptAction } from '@kit.ArkUI';
 import { Logger } from '../utils/Logger';
+import { ChapterInfo } from '../model/ChapterInfo';
 import { FileUtils } from '../utils/FileUtils';
 import { BookLibraryService } from './BookLibraryService';
 import { FileImportService } from './FileImportService';
@@ -274,7 +275,7 @@ export class ShareReceiveService {
         inShelf: false,
         fingerprint: fingerprint
       };
-      const chapters = BookLibraryService.parseChapters(ctx, tempBook);
+      const chapters: ChapterInfo[] = await BookLibraryService.parseChapters(ctx, tempBook);
       tempBook.chapterCount = chapters.length;
       await BookLibraryService.add(tempBook);
       Logger.info(ShareReceiveService.TAG, 'shared book imported: %{public}s', title);
